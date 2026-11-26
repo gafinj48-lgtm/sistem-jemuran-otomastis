@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dashboard Garasi IoT</title>
+<style>
+  :root{--bg:#0f1720;--card:#18232f;--line:#2a3a4b;--text:#e8eef5;--muted:#8ea2b6;
+        --accent:#38bdf8;--ok:#34d399;--warn:#fbbf24;--bad:#f87171}
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;padding:16px}
+  main{max-width:1000px;margin:auto;display:grid;gap:14px}
+  header{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px}
+  h1{font-size:1.4rem}
+  h2{font-size:.8rem;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin-bottom:10px}
+  .badges{display:flex;gap:8px;flex-wrap:wrap}
+  .badge{border:1px solid var(--line);border-radius:99px;padding:5px 12px;font-size:.8rem}
+  .badge.ok{color:var(--ok);border-color:var(--ok)}
+  .badge.warn{color:var(--warn);border-color:var(--warn)}
+  .badge.bad{color:var(--bad);border-color:var(--bad)}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;min-width:0}
+  .grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
+  .big{font-size:2rem;font-weight:700}
+  .sub{color:var(--muted);font-size:.85rem;margin-top:4px}
+  .bar{height:10px;background:var(--bg);border-radius:99px;overflow:hidden;margin-top:12px}
+  .bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .5s}
+  .garage{position:relative;height:110px;border:6px solid var(--line);border-bottom:0;border-radius:10px 10px 0 0;overflow:hidden;background:#05090d;margin-bottom:12px}
+  .door{position:absolute;inset:0;background:repeating-linear-gradient(#64778b 0 16px,#4b5b6c 16px 19px);transition:transform .8s}
+  .door.open{transform:translateY(-85%)}
+  .wide{grid-column:1/-1}
+  canvas{width:100%;height:180px;display:block}
+  .legend{display:flex;gap:16px;font-size:.8rem;color:var(--muted);margin-top:8px}
+  .legend b{display:inline-block;width:12px;height:3px;vertical-align:middle;margin-right:6px}
+  form{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
+  label{font-size:.75rem;color:var(--muted);display:grid;gap:4px}
+  input{background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:9px;font-size:.9rem;width:100%}
+  button{background:var(--accent);color:#04202e;border:0;border-radius:8px;padding:10px;font-weight:700;cursor:pointer;align-self:end}
+  button.alt{background:transparent;color:var(--text);border:1px solid var(--line)}
+  summary{cursor:pointer;font-weight:600}
+  details form{margin-top:14px}
+  #log{font-family:ui-monospace,monospace;font-size:.75rem;color:var(--muted);max-height:150px;overflow:auto;list-style:none}
+  #log li{padding:3px 0;border-bottom:1px solid var(--line)}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>Dashboard Garasi IoT</h1>
+      <div class="sub">ESP32 · EMQX Cloud Serverless · GitHub Pages</div>
+    </div>
+    <div class="badges">
+      <span class="badge bad" id="bBroker">Broker: belum terhubung</span>
+      <span class="badge" id="bDevice">ESP32: tidak diketahui</span>
+    </div>
+  </header>
+
+  <details class="card" id="setting" open>
+    <summary>Koneksi EMQX</summary>
+    <form id="form">
+      <label>Address EMQX (tanpa https://)<input id="host" required placeholder="xxxx.ala.asia-southeast1.emqxsl.com"></label>
+      <label>Port WebSocket TLS<input id="port" type="number" value="8084" required></label>
+      <label>Username MQTT<input id="user" required autocomplete="username" placeholder="dashboard"></label>
+      <label>Password MQTT<input id="pass" type="password" required autocomplete="current-password"></label>
+      <button type="submit">Hubungkan</button>
+      <button type="button" class="alt" id="forget">Putuskan & hapus data login</button>
+    </form>
+    <div class="sub">Data login hanya disimpan di browser ini, tidak ikut ter-upload ke GitHub.</div>
+  </details>
+
+  <div class="grid">
+    <section class="card">
+      <h2>Status Sistem</h2>
+      <div class="big" id="sistem">--</div>
+      <div class="sub">Diubah lewat push button pada alat</div>
+      <div class="sub" id="info">Sinyal WiFi: -- · Uptime: --</div>
+    </section>
+
+    <section class="card">
+      <h2>Pintu Garasi (Servo)</h2>
+      <div class="garage"><div class="door" id="door"></div></div>
+      <div class="big" id="pintu">--</div>
+      <div class="sub" id="servo">Sudut: --</div>
+    </section>
+
+    <section class="card">
+      <h2>Motor Stepper</h2>
+      <div class="big" id="stepper">--</div>
+      <div class="sub" id="target">Target: --</div>
+      <div class="bar"><i id="barStep"></i></div>
+      <div class="sub" id="gerak">--</div>
+    </section>
+
+    <section class="card">
+      <h2>Sensor Hujan</h2>
+      <div class="big" id="hujan">--</div>
+      <div class="sub" id="air">Raw: -- · Range: --</div>
+      <div class="bar"><i id="barAir"></i></div>
+    </section>
+
+    <section class="card">
+      <h2>Sensor Cahaya (LDR)</h2>
+      <div class="big" id="terang">--</div>
+      <div class="sub" id="cahaya">Raw: -- · Ambang: --</div>
+      <div class="bar"><i id="barLdr"></i></div>
+    </section>
+
+    <section class="card wide">
+      <h2>Grafik Sensor (data terbaru)</h2>
+      <canvas id="chart" role="img" aria-label="Grafik nilai raw sensor hujan dan LDR"></canvas>
+      <div class="legend">
+        <span><b style="background:#38bdf8"></b>Raindrop raw</span>
+        <span><b style="background:#fbbf24"></b>LDR raw</span>
+        <span>Skala 0 – 4095</span>
+      </div>
+    </section>
+
+    <section class="card wide">
+      <h2>Riwayat Kejadian</h2>
+      <ul id="log"></ul>
+    </section>
+  </div>
+</main>
+
+<script src="https://unpkg.com/mqtt@5.10.4/dist/mqtt.min.js"></script>
+<script>
+// Topik harus sama dengan yang ada di program ESP32
+const TOPIC_STATUS = "garasi/esp32/status";
+const TOPIC_ONLINE = "garasi/esp32/online";
+const STEPPER_MAX  = 10050;
+const KEY = "garasiMqtt";
+
+const $ = id => document.getElementById(id);
+let client = null, lastData = 0, online = null, prev = {};
+const history = [];
+
+function badge(el, text, cls){ el.textContent = text; el.className = "badge " + (cls || ""); }
+function log(msg){
+  const li = document.createElement("li");
+  li.textContent = new Date().toLocaleTimeString("id-ID") + "  " + msg;
+  $("log").prepend(li);
+  while ($("log").children.length > 50) $("log").lastChild.remove();
+}
+const pct = (v, max) => Math.max(0, Math.min(100, v / max * 100)) + "%";
+
+function showDevice(){
+  const el = $("bDevice");
+  if (!client || !client.connected) return badge(el, "ESP32: tidak diketahui");
+  if (online === false) return badge(el, "ESP32: OFFLINE", "bad");
+  if (lastData && Date.now() - lastData > 15000) return badge(el, "ESP32: data terlambat", "warn");
+  if (online) return badge(el, "ESP32: ONLINE", "ok");
+  badge(el, "ESP32: menunggu data", "warn");
+}
+
+function render(d, retained){
+  $("sistem").textContent = d.sistem;
+  $("sistem").style.color = d.sistem === "AKTIF" ? "var(--ok)" : "var(--warn)";
+  $("info").textContent = `Sinyal WiFi: ${d.rssi} dBm · Uptime: ${Math.floor(d.uptime/60)} mnt ${d.uptime%60} dtk`;
+
+  $("pintu").textContent = d.pintu;
+  $("servo").textContent = `Sudut: ${d.servo}°`;
+  $("door").classList.toggle("open", d.pintu === "BUKA");
+
+  $("stepper").textContent = d.stepper;
+  $("target").textContent = `Target: ${d.target} langkah`;
+  $("barStep").style.width = pct(d.stepper, STEPPER_MAX);
+  $("gerak").textContent = d.bergerak ? "Sedang bergerak..." : "Diam";
+
+  $("hujan").textContent = d.hujan ? "BASAH / HUJAN" : "KERING";
+  $("hujan").style.color = d.hujan ? "var(--accent)" : "var(--ok)";
+  $("air").textContent = `Raw: ${d.air} · Range: ${d.range}`;
+  $("barAir").style.width = pct(d.air, 4095);
+
+  $("terang").textContent = d.terang ? "TERANG" : "GELAP";
+  $("terang").style.color = d.terang ? "var(--warn)" : "var(--muted)";
+  $("cahaya").textContent = `Raw: ${d.cahaya} · Ambang: ≤ ${d.ambang} = terang`;
+  $("barLdr").style.width = pct(d.cahaya, 4095);
+
+  if (retained) { log("Menampilkan data terakhir yang tersimpan di broker"); }
+  else {
+    lastData = Date.now();
+    history.push([d.air, d.cahaya]);
+    if (history.length > 120) history.shift();
+    drawChart();
+  }
+  if (prev.sistem !== d.sistem) log("Sistem: " + d.sistem);
+  if (prev.pintu !== d.pintu)   log("Pintu garasi: " + d.pintu);
+  if (prev.hujan !== d.hujan)   log("Cuaca: " + (d.hujan ? "basah / hujan" : "kering"));
+  if (prev.terang !== d.terang) log("Cahaya: " + (d.terang ? "terang" : "gelap"));
+  prev = d;
+}
+
+function drawChart(){
+  const c = $("chart"), r = window.devicePixelRatio || 1;
+  const w = c.clientWidth, h = c.clientHeight;
+  c.width = w * r; c.height = h * r;
+  const g = c.getContext("2d");
+  g.scale(r, r);
+  g.strokeStyle = "#2a3a4b"; g.lineWidth = 1;
+  for (let i = 0; i <= 4; i++) {
+    const y = 2 + (h - 4) * i / 4;
+    g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke();
+  }
+  ["#38bdf8", "#fbbf24"].forEach((color, s) => {
+    g.strokeStyle = color; g.fillStyle = color; g.lineWidth = 2;
+    g.beginPath();
+    history.forEach((p, i) => {
+      const x = history.length > 1 ? i / (history.length - 1) * w : 0;
+      const y = h - 2 - p[s] / 4095 * (h - 4);
+      i ? g.lineTo(x, y) : g.moveTo(x, y);
+    });
+    g.stroke();
+  });
+}
+
+function connect(cfg){
+  if (typeof mqtt === "undefined") { log("Library MQTT gagal dimuat. Periksa internet lalu muat ulang."); return; }
+  if (client) client.end(true);
+  online = null; lastData = 0;
+  const url = `wss://${cfg.host}:${cfg.port}/mqtt`;
+  badge($("bBroker"), "Broker: menghubungkan...", "warn");
+
+  const c = mqtt.connect(url, {
+    username: cfg.user,
+    password: cfg.pass,
+    clientId: "web-" + Math.random().toString(16).slice(2, 10),
+    clean: true,
+    reconnectPeriod: 5000,
+    connectTimeout: 10000
+  });
+  client = c;
+
+  c.on("connect", () => {
+    badge($("bBroker"), "Broker: terhubung", "ok");
+    log("Terhubung ke EMQX");
+    $("setting").open = false;
+    c.subscribe([TOPIC_STATUS, TOPIC_ONLINE], (err, granted) => {
+      if (err || (granted || []).some(x => x.qos === 128)) log("Subscribe ditolak. Periksa aturan Authorization di EMQX.");
+    });
+    showDevice();
+  });
+
+  c.on("message", (topic, payload, packet) => {
+    const text = payload.toString();
+    if (topic === TOPIC_ONLINE) {
+      const now = text === "online";
+      if (now !== online) log("ESP32 " + text);
+      online = now;
+    } else if (topic === TOPIC_STATUS) {
+      try { render(JSON.parse(text), packet.retain); }
+      catch (e) { log("Format data tidak dikenali"); }
+    }
+    showDevice();
+  });
+
+  c.on("close", () => { badge($("bBroker"), "Broker: terputus", "bad"); showDevice(); });
+  c.on("error", e => { log("Error: " + e.message); $("setting").open = true; });
+}
+
+$("form").addEventListener("submit", e => {
+  e.preventDefault();
+  const cfg = {
+    host: $("host").value.trim().replace(/^\w+:\/\//, "").replace(/[:\/].*$/, ""),
+    port: $("port").value,
+    user: $("user").value.trim(),
+    pass: $("pass").value
+  };
+  $("host").value = cfg.host;
+  try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch (err) {}
+  connect(cfg);
+});
+
+$("forget").addEventListener("click", () => {
+  try { localStorage.removeItem(KEY); } catch (err) {}
+  if (client) client.end(true);
+  client = null;
+  $("form").reset();
+  badge($("bBroker"), "Broker: belum terhubung", "bad");
+  showDevice();
+});
+
+setInterval(showDevice, 3000);
+window.addEventListener("resize", drawChart);
+drawChart();
+
+try {
+  const cfg = JSON.parse(localStorage.getItem(KEY));
+  if (cfg) {
+    for (const k of ["host", "port", "user", "pass"]) $(k).value = cfg[k];
+    connect(cfg);
+  }
+} catch (err) {}
+</script>
+</body>
+</html>
